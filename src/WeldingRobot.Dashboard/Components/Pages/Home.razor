@@ -1,0 +1,214 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@using WeldingRobot.Core.Models
+@using WeldingRobot.Core.Services
+@inject WeldingSimulationService Simulation
+@implements IDisposable
+
+<PageTitle>Welding Robot Dashboard</PageTitle>
+
+<h2 class="mb-3">🤖 Welding Robot Simulation Dashboard</h2>
+
+<!-- Status bar -->
+<div class="row mb-3">
+    <div class="col-md-3">
+        <div class="card text-white @StateCardClass">
+            <div class="card-body text-center py-2">
+                <h6 class="card-title mb-0">State</h6>
+                <strong class="fs-5">@Simulation.CurrentState</strong>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card bg-secondary text-white">
+            <div class="card-body text-center py-2">
+                <h6 class="card-title mb-0">API Version</h6>
+                <strong class="fs-5">@Simulation.ApiVersion</strong>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card bg-info text-white">
+            <div class="card-body text-center py-2">
+                <h6 class="card-title mb-0">Last Distance</h6>
+                <strong class="fs-5">@LastDistance mm</strong>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card bg-warning text-dark">
+            <div class="card-body text-center py-2">
+                <h6 class="card-title mb-0">Last PID Output</h6>
+                <strong class="fs-5">@LastPid</strong>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Controls -->
+<div class="mb-3">
+    <button class="btn btn-success me-2"
+            @onclick="StartWelding"
+            disabled="@(Simulation.CurrentState != RobotState.Idle)">
+        ▶ Start Welding
+    </button>
+    <button class="btn btn-danger me-2"
+            @onclick="StopWelding"
+            disabled="@(Simulation.CurrentState != RobotState.Welding)">
+        ⏹ Stop
+    </button>
+    <button class="btn btn-warning me-2"
+            @onclick="Recover"
+            disabled="@(Simulation.CurrentState != RobotState.Error)">
+        🔄 Recover
+    </button>
+    <button class="btn btn-outline-secondary"
+            @onclick="ToggleApiVersion">
+        🔀 Toggle API (using @Simulation.ApiVersion)
+    </button>
+</div>
+
+<!-- Real-time SVG chart -->
+<div class="card mb-3">
+    <div class="card-header">Distance vs Target (last @_snapshots.Count readings)</div>
+    <div class="card-body p-0">
+        <svg width="100%" height="260" viewBox="0 0 800 260" preserveAspectRatio="none"
+             style="display:block; background:#1a1a2e;">
+            <!-- Grid lines -->
+            @for (int d = 2; d <= 12; d += 2)
+            {
+                double y = DistanceToY(d);
+                <line x1="0" y1="@y" x2="800" y2="@y"
+                      stroke="#333" stroke-width="1" />
+                @((MarkupString)$"<text x='5' y='{(y - 3).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}' fill='#888' font-size='10'>{d} mm</text>")
+            }
+
+            <!-- Target line at 5 mm -->
+            <line x1="0" y1="@DistanceToY(5)" x2="800" y2="@DistanceToY(5)"
+                  stroke="#00ff88" stroke-width="2" stroke-dasharray="6,4" />
+            @((MarkupString)$"<text x='10' y='{(DistanceToY(5) - 6).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}' fill='#00ff88' font-size='11'>Target 5 mm</text>")
+
+            <!-- Error threshold lines -->
+            <line x1="0" y1="@DistanceToY(8)" x2="800" y2="@DistanceToY(8)"
+                  stroke="#ff4444" stroke-width="1" stroke-dasharray="4,4" opacity="0.5" />
+            <line x1="0" y1="@DistanceToY(2)" x2="800" y2="@DistanceToY(2)"
+                  stroke="#ff4444" stroke-width="1" stroke-dasharray="4,4" opacity="0.5" />
+
+            <!-- Measured distance polyline -->
+            @if (_snapshots.Count > 1)
+            {
+                <polyline points="@MeasuredPolyline"
+                          fill="none" stroke="#4da6ff" stroke-width="2" />
+            }
+
+            <!-- Individual data points -->
+            @foreach (var (snap, idx) in _snapshots.Select((s, i) => (s, i)))
+            {
+                double cx = IndexToX(idx);
+                double cy = DistanceToY(snap.MeasuredDistance);
+                string color = Math.Abs(snap.MeasuredDistance - 5.0) > 3.0 ? "#ff4444" : "#4da6ff";
+                <circle cx="@cx" cy="@cy" r="2" fill="@color" />
+            }
+        </svg>
+    </div>
+</div>
+
+<!-- History table -->
+@if (_snapshots.Count > 0)
+{
+    <div class="card">
+        <div class="card-header">Recent Readings</div>
+        <div class="card-body p-0" style="max-height:200px;overflow-y:auto;">
+            <table class="table table-sm table-dark table-striped mb-0">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Distance (mm)</th>
+                        <th>PID Output</th>
+                        <th>State</th>
+                        <th>API</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in _snapshots.AsEnumerable().Reverse().Take(15))
+                    {
+                        <tr>
+                            <td>@s.Timestamp.ToLocalTime().ToString("HH:mm:ss.fff")</td>
+                            <td class="@(Math.Abs(s.MeasuredDistance - 5.0) > 2.0 ? "text-danger" : "text-success")">
+                                @s.MeasuredDistance.ToString("F3")
+                            </td>
+                            <td>@s.PidOutput.ToString("F3")</td>
+                            <td>@s.State</td>
+                            <td>@s.ApiVersion</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private List<SimulationSnapshot> _snapshots = [];
+
+    private string LastDistance => _snapshots.Count > 0
+        ? _snapshots[^1].MeasuredDistance.ToString("F3")
+        : "—";
+
+    private string LastPid => _snapshots.Count > 0
+        ? _snapshots[^1].PidOutput.ToString("F3")
+        : "—";
+
+    private string StateCardClass => Simulation.CurrentState switch
+    {
+        RobotState.Welding  => "bg-success",
+        RobotState.Error    => "bg-danger",
+        RobotState.Recovery => "bg-warning text-dark",
+        RobotState.Ready    => "bg-primary",
+        _                   => "bg-secondary"
+    };
+
+    // Chart helpers
+    private const double ChartMin = 0.0;
+    private const double ChartMax = 13.0;
+    private const int ChartWidth = 800;
+    private const int ChartHeight = 240;
+    private const int ChartPadTop = 10;
+
+    private double DistanceToY(double d) =>
+        ChartPadTop + (1.0 - (d - ChartMin) / (ChartMax - ChartMin)) * ChartHeight;
+
+    private double IndexToX(int i) =>
+        _snapshots.Count <= 1 ? 0 : (double)i / (_snapshots.Count - 1) * ChartWidth;
+
+    private string MeasuredPolyline =>
+        string.Join(" ", _snapshots.Select((s, i) =>
+            $"{IndexToX(i).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)},{DistanceToY(s.MeasuredDistance).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}"));
+
+    protected override void OnInitialized()
+    {
+        Simulation.DataUpdated += OnDataUpdated;
+        _snapshots = Simulation.GetHistoryCopy();
+    }
+
+    private void OnDataUpdated()
+    {
+        _snapshots = Simulation.GetHistoryCopy();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void StartWelding() => Simulation.Start();
+    private void StopWelding() => Simulation.Stop();
+    private void Recover() => Simulation.Recover();
+
+    private void ToggleApiVersion()
+    {
+        Simulation.SwitchApiVersion(!Simulation.UsingV1Adapter);
+    }
+
+    public void Dispose()
+    {
+        Simulation.DataUpdated -= OnDataUpdated;
+    }
+}
+

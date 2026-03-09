@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WeldingRobot.Core/WeldingRobot.Core.csproj" />
+    <Project Path="src/WeldingRobot.Dashboard/WeldingRobot.Dashboard.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WeldingRobot.Tests/WeldingRobot.Tests.csproj" />
+  </Folder>
+</Solution>
