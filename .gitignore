@@ -1,0 +1,17 @@
+## Build output
+bin/
+obj/
+
+## VS / Rider settings
+.vs/
+.idea/
+*.user
+*.suo
+
+## NuGet
+*.nupkg
+.nuget/
+
+## OS
+.DS_Store
+Thumbs.db
